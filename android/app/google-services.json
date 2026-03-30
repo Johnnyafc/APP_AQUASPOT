@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "330862267378",
+    "project_id": "aquaspot-produccion",
+    "storage_bucket": "aquaspot-produccion.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:330862267378:android:2313d9554fb42a6d73f96b",
+        "android_client_info": {
+          "package_name": "com.aquaspot.aquaspot_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAdfE1t1fzGgzbWuAo-4EoicSHdklB58f0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

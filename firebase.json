@@ -1,0 +1,39 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "aquaspot-produccion",
+          "appId": "1:330862267378:android:2313d9554fb42a6d73f96b",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/core/config/firebase_options_prod.dart": {
+          "projectId": "aquaspot-produccion",
+          "configurations": {
+            "android": "1:330862267378:android:2313d9554fb42a6d73f96b",
+            "ios": "1:330862267378:ios:5f6ed28c0a7edbe773f96b",
+            "macos": "1:330862267378:ios:5f6ed28c0a7edbe773f96b",
+            "web": "1:330862267378:web:5f2a3d5ace66cf5a73f96b",
+            "windows": "1:330862267378:web:f652bd349c25e36973f96b"
+          }
+        }
+      }
+    }
+  },
+  "hosting": {
+    "public": "build/web",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}
