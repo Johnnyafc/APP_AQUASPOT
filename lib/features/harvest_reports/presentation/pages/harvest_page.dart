@@ -1,27 +1,37 @@
+import 'dart:ui';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../../../injection_container.dart';
+import '../../../../core/utils/date_formatter.dart';
 import '../../domain/entities/harvest_entity.dart';
+import '../../domain/entities/harvest_report_entity.dart';
 import '../bloc/harvest_bloc.dart';
 import '../bloc/harvest_event.dart';
 import '../bloc/harvest_state.dart';
+import 'harvest_detail_page.dart';
+
+class MyCustomScrollBehavior extends MaterialScrollBehavior {
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+  };
+}
 
 class HarvestPage extends StatelessWidget {
   const HarvestPage({super.key});
 
-  // Función mecatrónica universal (Web, Android, iOS, Windows)
   Future<void> _pickAndImportCsv(BuildContext context) async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['csv'],
-      withData: true, // CRÍTICO PARA WEB: Extrae el archivo a la memoria RAM
+      withData: true,
     );
 
-    // Verificamos que tengamos los bytes crudos
     if (result != null && result.files.single.bytes != null) {
       final bytes = result.files.single.bytes!;
-      // Disparamos el pulso eléctrico de bytes al BLoC
       if (context.mounted) {
         context.read<HarvestBloc>().add(ImportCsvEvent(bytes));
       }
@@ -31,243 +41,322 @@ class HarvestPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isMobile = MediaQuery.of(context).size.width < 600;
 
     return BlocProvider(
-      // Inyectamos el BLoC y mandamos el pulso de arranque
-      create: (_) => sl<HarvestBloc>()..add(LoadHarvestsEvent()),
-      child: Scaffold(
-        backgroundColor: colorScheme.surfaceVariant.withValues(alpha: 0.3),
-        appBar: AppBar(
-          title: const Text(
-            'Registro de Cosechas',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          backgroundColor: colorScheme.primary,
-          foregroundColor: colorScheme.onPrimary,
-          actions: [
-            // ==========================================
-            // NUEVO BOTÓN: DESCARGAR EXCEL / CSV
-            // ==========================================
-            BlocBuilder<HarvestBloc, HarvestState>(
-              builder: (context, state) {
-                return IconButton(
-                  icon: const Icon(Icons.table_view),
-                  tooltip: 'Descargar Tabla (Excel/CSV)',
-                  onPressed: state is HarvestLoaded && state.harvests.isNotEmpty
-                      ? () =>
-                            context.read<HarvestBloc>().add(ExportToCsvEvent())
-                      : null,
-                );
-              },
-            ),
-            // BOTÓN DEL PDF (Preparado para el siguiente motor)
-            BlocBuilder<HarvestBloc, HarvestState>(
-              builder: (context, state) {
-                return IconButton(
-                  icon: const Icon(Icons.picture_as_pdf),
-                  tooltip: 'Exportar Reporte PDF',
-                  onPressed: state is HarvestLoaded && state.harvests.isNotEmpty
-                      ? () => context.read<HarvestBloc>().add(ExportPdfEvent())
-                      : null, // Se apaga si no hay datos
-                );
-              },
-            ),
-          ],
-        ),
-
-        // BlocConsumer: Escucha para mostrar SnackBars y reconstruye la UI
-        body: BlocConsumer<HarvestBloc, HarvestState>(
-          listener: (context, state) {
-            if (state is HarvestError) {
-              // Compuerta lógica: Si el error es un mensaje de éxito, lo pintamos verde
-              final isSuccess = state.message.contains('✅');
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    isSuccess ? state.message : '❌ ${state.message}',
-                  ),
-                  backgroundColor: isSuccess ? Colors.green : Colors.red,
+      create: (_) => sl<HarvestBloc>()..add(const LoadHarvestsEvent()),
+      child: Builder(
+        builder: (context) {
+          return Scaffold(
+            backgroundColor: colorScheme.surfaceContainerHighest.withAlpha(76),
+            appBar: AppBar(
+              title: Text(
+                isMobile ? 'Cosechas AQ-08' : 'Registro de Cosechas AQ-08',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
                 ),
-              );
-            }
-            if (state is HarvestLoaded) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('✅ Datos sincronizados con Aquaspot Cloud.'),
-                  backgroundColor: Colors.green,
-                ),
-              );
-            }
-          },
-          builder: (context, state) {
-            // PANTALLA DE CARGA
-            if (state is HarvestLoading) {
-              return Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const CircularProgressIndicator(),
-                    const SizedBox(height: 16),
-                    Text(
-                      state.message,
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
-              );
-            }
-
-            // PANTALLA DE DATOS CARGADOS
-            if (state is HarvestLoaded) {
-              if (state.harvests.isEmpty) {
-                return const Center(
-                  child: Text(
-                    'No hay reportes de cosecha. Importa un CSV de la máquina.',
-                    style: TextStyle(fontSize: 16, color: Colors.grey),
-                  ),
-                );
-              }
-
-              // LA TABLA INDUSTRIAL PAGINADA
-              return ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  // ENVOLTURIO CRÍTICO: Scroll Horizontal para que entren las 14 columnas sin crashear
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: SizedBox(
-                      // Ancho mínimo forzado para que la tabla respire en web
-                      width: 1500,
-                      child: PaginatedDataTable(
-                        header: const Text(
-                          'Historial de Operaciones',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        rowsPerPage: 10,
-                        columnSpacing: 20,
-                        showCheckboxColumn: false,
-                        // AQUÍ ESTÁN LAS 14 COLUMNAS EXACTAS
-                        columns: const [
-                          DataColumn(label: Text('MÁQUINA')),
-                          DataColumn(label: Text('OPERADOR')),
-                          DataColumn(label: Text('CAMARONERA')),
-                          DataColumn(label: Text('ID COS.')),
-                          DataColumn(
-                            label: Text(
-                              'PISCINA',
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          DataColumn(label: Text('ÁREA (ha)')),
-                          DataColumn(
-                            label: Text(
-                              'GRAMAJE (g)',
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          DataColumn(label: Text('HUMEDAD (%)')),
-                          DataColumn(label: Text('TRABAJADORES')),
-                          DataColumn(label: Text('ARREGLO')),
-                          DataColumn(label: Text('BÁSCULA CAL.')),
-                          DataColumn(label: Text('TIEMPO')),
-                          DataColumn(label: Text('VOLCADAS')),
-                          DataColumn(label: Text('TINAS')),
-                          DataColumn(
-                            label: Text(
-                              'PESO TOTAL (lb)',
-                              style: TextStyle(
-                                color: Colors.blue,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                        source: _HarvestDataSource(state.harvests),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            }
-
-            // PANTALLA DE ERROR O INICIAL
-            return const Center(child: Text('Esperando telemetría...'));
-          },
-        ),
-
-        // EL BOTÓN DE IMPORTACIÓN MASIVA
-        floatingActionButton: Builder(
-          builder: (context) {
-            return FloatingActionButton.extended(
-              onPressed: () => _pickAndImportCsv(context),
-              icon: const Icon(Icons.upload_file),
-              label: const Text('Importar CSV'),
+              ),
               backgroundColor: colorScheme.primary,
               foregroundColor: colorScheme.onPrimary,
-            );
-          },
-        ),
+              actions: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 8.0),
+                  child: isMobile
+                      ? IconButton(
+                          onPressed: () => _pickAndImportCsv(context),
+                          icon: const Icon(
+                            Icons.upload_file,
+                            color: Colors.white,
+                          ),
+                          tooltip: 'Importar CSV',
+                        )
+                      : TextButton.icon(
+                          onPressed: () => _pickAndImportCsv(context),
+                          icon: const Icon(
+                            Icons.upload_file,
+                            color: Colors.white,
+                          ),
+                          label: const Text(
+                            'IMPORTAR CSV',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          style: TextButton.styleFrom(
+                            backgroundColor: Colors.white.withAlpha(40),
+                          ),
+                        ),
+                ),
+              ],
+            ),
+            body: BlocConsumer<HarvestBloc, HarvestState>(
+              listener: (context, state) {
+                if (state is HarvestError) {
+                  final isSuccess = state.message.contains('✅');
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        isSuccess ? state.message : '❌ ${state.message}',
+                      ),
+                      backgroundColor: isSuccess ? Colors.green : Colors.red,
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              },
+              builder: (context, state) {
+                if (state is HarvestLoading) {
+                  return Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const CircularProgressIndicator(color: Colors.blueGrey),
+                        const SizedBox(height: 24),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 350),
+                          child: LinearProgressIndicator(
+                            value: state.progress,
+                            minHeight: 12,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          state.message,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                if (state is HarvestLoaded) {
+                  return _ResponsiveHarvestTable(
+                    harvests: state.filteredHarvests,
+                  );
+                }
+
+                return const Center(child: Text('Esperando datos...'));
+              },
+            ),
+          );
+        },
       ),
     );
   }
 }
 
-// =============================================================================
-// MOTOR VISUAL DE LA TABLA (DataTableSource)
-// =============================================================================
+class _ResponsiveHarvestTable extends StatefulWidget {
+  final List<HarvestEntity> harvests;
+  const _ResponsiveHarvestTable({required this.harvests});
+
+  @override
+  State<_ResponsiveHarvestTable> createState() =>
+      _ResponsiveHarvestTableState();
+}
+
+class _ResponsiveHarvestTableState extends State<_ResponsiveHarvestTable> {
+  late ScrollController _verticalController;
+  late ScrollController _horizontalController;
+  late TextEditingController _searchController;
+
+  @override
+  void initState() {
+    super.initState();
+    _verticalController = ScrollController();
+    _horizontalController = ScrollController();
+    _searchController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _verticalController.dispose();
+    _horizontalController.dispose();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isMobile = screenWidth < 600;
+    final tableWidth = max(screenWidth - 32, 1400.0);
+
+    return ScrollConfiguration(
+      behavior: MyCustomScrollBehavior(),
+      child: Scrollbar(
+        controller: _verticalController,
+        thumbVisibility: true,
+        child: ListView(
+          controller: _verticalController,
+          padding: const EdgeInsets.all(16),
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 20.0),
+              child: Card(
+                elevation: 4,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (value) {
+                    context.read<HarvestBloc>().add(SearchHarvestsEvent(value));
+                  },
+                  decoration: InputDecoration(
+                    hintText:
+                        'Buscar por ID, Máquina, Camaronera o Fecha (YYYY/MM)...',
+                    prefixIcon: const Icon(
+                      Icons.search,
+                      color: Colors.blueAccent,
+                    ),
+                    suffixIcon: _searchController.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _searchController.clear();
+                              context.read<HarvestBloc>().add(
+                                const SearchHarvestsEvent(''),
+                              );
+                            },
+                          )
+                        : null,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                    filled: true,
+                    fillColor: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+            Scrollbar(
+              controller: _horizontalController,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                controller: _horizontalController,
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: tableWidth,
+                  child: PaginatedDataTable(
+                    showCheckboxColumn: false,
+                    header: Text(
+                      widget.harvests.isEmpty
+                          ? 'Sin coincidencias'
+                          : 'Cosechas Filtradas (${widget.harvests.length})',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    rowsPerPage: isMobile ? 5 : 10,
+                    showFirstLastButtons: true,
+                    columns: _buildColumns(),
+                    source: _HarvestDataSource(context, widget.harvests),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 40),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<DataColumn> _buildColumns() {
+    const style = TextStyle(fontWeight: FontWeight.bold, fontSize: 12);
+    return const [
+      DataColumn(label: Text('MÁQUINA', style: style)),
+      DataColumn(label: Text('OPERADOR', style: style)),
+      DataColumn(label: Text('CAMARONERA', style: style)),
+      DataColumn(label: Text('ID COS.', style: style), numeric: true),
+      DataColumn(label: Text('PISCINA', style: style)),
+      DataColumn(label: Text('ÁREA', style: style), numeric: true),
+      DataColumn(label: Text('GRAMAJE', style: style), numeric: true),
+      DataColumn(label: Text('HUMEDAD', style: style), numeric: true),
+      DataColumn(label: Text('TRAB.', style: style), numeric: true),
+      DataColumn(label: Text('ARREGLO', style: style), numeric: true),
+      DataColumn(label: Text('BÁSCULA', style: style)),
+      DataColumn(label: Text('TIEMPO', style: style)),
+      DataColumn(label: Text('VOLCADAS', style: style), numeric: true),
+      DataColumn(label: Text('TINAS', style: style), numeric: true),
+      DataColumn(label: Text('PESO TOTAL', style: style), numeric: true),
+    ];
+  }
+}
+
 class _HarvestDataSource extends DataTableSource {
   final List<HarvestEntity> _data;
+  final BuildContext context;
 
-  _HarvestDataSource(this._data);
+  _HarvestDataSource(this.context, this._data);
 
   @override
   DataRow? getRow(int index) {
     if (index >= _data.length) return null;
-    final harvest = _data[index];
+    final h = _data[index];
+    final isEven = index % 2 == 0;
 
-    // AQUÍ ESTÁN LAS 14 CELDAS EXACTAS CONECTADAS A LAS COLUMNAS
-    return DataRow(
-      cells: [
-        DataCell(Text(harvest.serieMaquina)),
-        DataCell(Text(harvest.operador)),
-        DataCell(Text(harvest.camaronera)),
-        DataCell(Text(harvest.idCosecha.toString())),
-        DataCell(Text('P-${harvest.idPiscina}')),
-        DataCell(Text(harvest.areaPiscina.toString())),
-        DataCell(Text(harvest.gramajeCamaron.toString())),
-        DataCell(Text(harvest.humedad.toString())),
-        DataCell(Text(harvest.trabajadores.toString())),
-        DataCell(Text(harvest.arreglo.toString())),
-        // Pintamos de verde si está calibrada, rojo si no
-        DataCell(
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: harvest.basculaCalibrada
-                  ? Colors.green.withValues(alpha: 0.2)
-                  : Colors.red.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              harvest.basculaCalibrada ? 'SÍ' : 'NO',
-              style: TextStyle(
-                color: harvest.basculaCalibrada
-                    ? Colors.green[800]
-                    : Colors.red[800],
-                fontWeight: FontWeight.bold,
+    return DataRow.byIndex(
+      index: index,
+      onSelectChanged: (selected) {
+        if (selected != null && selected) {
+          // Accedemos al estado para obtener la lista COMPLETA de volcadas, no solo las filtradas
+          final state = context.read<HarvestBloc>().state;
+          if (state is HarvestLoaded) {
+            final todasLasVolcadas = state.harvests
+                .where((v) => v.idCosecha == h.idCosecha)
+                .toList();
+
+            // Ordenamos por tiempo para asegurar que la gráfica y tablas sean cronológicas
+            todasLasVolcadas.sort(
+              (a, b) => a.tiempoCosecha.compareTo(b.tiempoCosecha),
+            );
+
+            final reporte = HarvestReportEntity(
+              idCosecha: h.idCosecha,
+              volcadas: todasLasVolcadas,
+            );
+
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => HarvestDetailPage(reporte: reporte),
               ),
-            ),
-          ),
-        ),
-        DataCell(Text(harvest.tiempoCosecha)),
-        DataCell(Text(harvest.totalVolcadas.toString())),
-        DataCell(Text(harvest.totalTinas.toString())),
+            );
+          }
+        }
+      },
+      color: WidgetStateProperty.resolveWith<Color?>((states) {
+        return isEven ? Colors.transparent : Colors.grey.withAlpha(15);
+      }),
+      cells: [
         DataCell(
           Text(
-            harvest.totalPeso.toStringAsFixed(2),
+            h.serieMaquina.isNotEmpty ? h.serieMaquina : 'N/A',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+        DataCell(Text(h.operador.isNotEmpty ? h.operador : 'N/A')),
+        DataCell(Text(h.camaronera.trim().isEmpty ? 'N/A' : h.camaronera)),
+        DataCell(Text('${h.idCosecha}')),
+        DataCell(Text('P${h.idPiscina}')),
+        DataCell(Text(h.areaPiscina.toStringAsFixed(1))),
+        DataCell(Text(h.gramajeCamaron.toStringAsFixed(0))),
+        DataCell(Text('${h.humedad}%')),
+        DataCell(Text('${h.trabajadores}')),
+        DataCell(Text('${h.arreglo}')),
+        DataCell(_buildStatusChip(h.basculaCalibrada)),
+        DataCell(Text(TimeFormatter.normalizePLC_Time(h.tiempoCosecha))),
+        DataCell(Text('${h.totalVolcadas}')),
+        DataCell(Text('${h.totalTinas}')),
+        DataCell(
+          Text(
+            h.totalPeso.toStringAsFixed(2),
             style: const TextStyle(
+              color: Colors.blue,
               fontWeight: FontWeight.bold,
-              color: Colors.blueAccent,
             ),
           ),
         ),
@@ -275,12 +364,31 @@ class _HarvestDataSource extends DataTableSource {
     );
   }
 
+  Widget _buildStatusChip(bool calibrated) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: calibrated ? const Color(0xFFECFDF5) : const Color(0xFFFFF1F2),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: calibrated ? const Color(0xFFA7F3D0) : const Color(0xFFFECDD3),
+        ),
+      ),
+      child: Text(
+        calibrated ? 'LISTO' : 'REVISAR',
+        style: TextStyle(
+          color: calibrated ? const Color(0xFF047857) : const Color(0xFFBE123C),
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+
   @override
   bool get isRowCountApproximate => false;
-
   @override
   int get rowCount => _data.length;
-
   @override
   int get selectedRowCount => 0;
 }

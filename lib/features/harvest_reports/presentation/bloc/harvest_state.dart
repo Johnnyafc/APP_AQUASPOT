@@ -8,31 +8,49 @@ abstract class HarvestState extends Equatable {
   List<Object?> get props => [];
 }
 
-class HarvestInitial extends HarvestState {}
-
-// LED Parpadeando: El sistema está trabajando (le pasamos un mensaje dinámico)
-class HarvestLoading extends HarvestState {
+class HarvestSuccessMessage extends HarvestState {
   final String message;
-  const HarvestLoading(this.message);
+  const HarvestSuccessMessage(this.message);
 
   @override
   List<Object?> get props => [message];
 }
 
-// LED Verde: Los datos están listos para mostrarse en la tabla
-class HarvestLoaded extends HarvestState {
-  final List<HarvestEntity> harvests;
+class HarvestInitial extends HarvestState {}
 
-  const HarvestLoaded(this.harvests);
-
-  @override
-  List<Object?> get props => [harvests];
-}
-
-// LED Rojo: Fallo en el motor, el CSV o la conexión
-class HarvestError extends HarvestState {
+class HarvestLoading extends HarvestState {
+  final double progress;
   final String message;
 
+  const HarvestLoading({this.progress = 0.0, this.message = 'Procesando...'});
+
+  @override
+  List<Object?> get props => [progress, message];
+}
+
+// =========================================================================
+// REGISTRO DE DATOS: Ahora con soporte para filtrado en memoria
+// =========================================================================
+class HarvestLoaded extends HarvestState {
+  // La "Verdad Absoluta": Todos los datos traídos de la nube/caché
+  final List<HarvestEntity> harvests;
+
+  // La "Vista Actual": Lo que el buscador permite ver
+  final List<HarvestEntity> filteredHarvests;
+
+  const HarvestLoaded({
+    required this.harvests,
+    List<HarvestEntity>? filteredHarvests,
+  }) : filteredHarvests =
+           filteredHarvests ?? harvests; // Si no hay filtro, mostramos todo
+
+  @override
+  // Agregamos ambos a los props para que el BlocBuilder detecte el cambio de filtro
+  List<Object?> get props => [harvests, filteredHarvests];
+}
+
+class HarvestError extends HarvestState {
+  final String message;
   const HarvestError(this.message);
 
   @override

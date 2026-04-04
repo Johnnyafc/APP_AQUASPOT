@@ -1,40 +1,102 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../domain/usecases/get_harvests_usecase.dart';
 import '../../domain/usecases/import_csv_usecase.dart';
-import '../../domain/usecases/export_pdf_usecase.dart';
-import '../../domain/usecases/export_csv_usecase.dart'; // <-- LA NUEVA LIBRERÍA
+import '../../domain/usecases/export_csv_usecase.dart';
 import 'harvest_event.dart';
 import 'harvest_state.dart';
 
 class HarvestBloc extends Bloc<HarvestEvent, HarvestState> {
   final ImportCsvUseCase importCsv;
   final GetHarvestsUseCase getHarvests;
-  final ExportPdfUseCase exportPdf;
-  final ExportCsvUseCase exportCsvUseCase; // <-- EL NUEVO CONTACTOR
+  final ExportCsvUseCase exportCsvUseCase;
 
   HarvestBloc({
     required this.importCsv,
     required this.getHarvests,
-    required this.exportPdf,
-    required this.exportCsvUseCase, // <-- OBLIGAMOS A INYECTARLO
+    required this.exportCsvUseCase,
   }) : super(HarvestInitial()) {
     on<LoadHarvestsEvent>(_onLoadHarvests);
     on<ImportCsvEvent>(_onImportCsv);
-    on<ExportPdfEvent>(_onExportPdf);
-    on<ExportToCsvEvent>(_onExportToCsv); // <-- ESCUCHAMOS EL BOTÓN DE EXCEL
+    on<UpdateUploadProgressEvent>(_onUpdateProgress);
+    on<SearchHarvestsEvent>(_onSearchHarvests);
+    on<ExportToCsvEvent>(_onExportToCsv);
   }
 
+  void _onSearchHarvests(
+    SearchHarvestsEvent event,
+    Emitter<HarvestState> emit,
+  ) {
+    if (state is HarvestLoaded) {
+      final currentState = state as HarvestLoaded;
+
+      // Normalizamos la búsqueda: "2025-04" o "2025.04" -> "2025/04"
+      final query = event.query
+          .toLowerCase()
+          .trim()
+          .replaceAll('-', '/')
+          .replaceAll('.', '/');
+
+      if (query.isEmpty) {
+        emit(
+          HarvestLoaded(
+            harvests: currentState.harvests,
+            filteredHarvests: currentState.harvests,
+          ),
+        );
+        return;
+      }
+
+      final filtered = currentState.harvests.where((h) {
+        // 1. Campos de texto
+        final machine = h.serieMaquina.toLowerCase();
+        final farm = h.camaronera.toLowerCase();
+        final operator = h.operador.toLowerCase();
+        final id = h.idCosecha.toString();
+
+        // 2. Lógica de Fecha (Soporta YYYY/MM/DD, DD/MM/YYYY, YYYY/MM)
+        final rawDate = h.tiempoCosecha.split(' ')[0]; // "18.04.2025"
+        final parts = rawDate.split('.'); // ["18", "04", "2025"]
+
+        bool matchFecha = false;
+        if (parts.length == 3) {
+          final d = parts[0];
+          final m = parts[1];
+          final y = parts[2];
+          final formats = [
+            "$y/$m/$d", // 2025/04/18
+            "$d/$m/$y", // 18/04/2025
+            "$y/$m", // 2025/04
+            "$m/$y", // 04/2025
+            y, // 2025
+          ];
+          matchFecha = formats.any((f) => f.contains(query));
+        }
+
+        return machine.contains(query) ||
+            farm.contains(query) ||
+            operator.contains(query) ||
+            id.contains(query) ||
+            matchFecha;
+      }).toList();
+
+      emit(
+        HarvestLoaded(
+          harvests: currentState.harvests,
+          filteredHarvests: filtered,
+        ),
+      );
+    }
+  }
+
+  // ... (Mantén _onLoadHarvests, _onImportCsv, _onUpdateProgress e _onExportToCsv igual que antes)
   Future<void> _onLoadHarvests(
     LoadHarvestsEvent event,
     Emitter<HarvestState> emit,
   ) async {
-    // Encendemos la luz amarilla de carga
-    emit(const HarvestLoading("Descargando telemetría de cosechas..."));
+    emit(const HarvestLoading(message: "Cargando telemetría..."));
     try {
-      // Disparamos el motor de descarga
-      final harvests = await getHarvests();
-      // Encendemos la luz verde con la lista de datos
-      emit(HarvestLoaded(harvests));
+      final harvests = await getHarvests(forceRefresh: event.forceRefresh);
+      emit(HarvestLoaded(harvests: harvests));
     } catch (e) {
       emit(HarvestError(e.toString()));
     }
@@ -44,44 +106,49 @@ class HarvestBloc extends Bloc<HarvestEvent, HarvestState> {
     ImportCsvEvent event,
     Emitter<HarvestState> emit,
   ) async {
-    emit(const HarvestLoading("Triturando archivo e inyectando a Firebase..."));
+    emit(
+      const HarvestLoading(progress: 0.0, message: "Sincronizando datos..."),
+    );
     try {
-      // Disparamos el motor de inyección pesada
-      final harvests = await importCsv(event.bytes);
-      // Al terminar, la tabla se actualiza sola con los nuevos datos
-      emit(HarvestLoaded(harvests));
+      await importCsv(
+        event.bytes,
+        onProgress: (p) => add(UpdateUploadProgressEvent(p)),
+      );
+      add(const LoadHarvestsEvent(forceRefresh: true));
     } catch (e) {
       emit(HarvestError(e.toString()));
     }
   }
 
-  Future<void> _onExportPdf(
-    ExportPdfEvent event,
+  void _onUpdateProgress(
+    UpdateUploadProgressEvent event,
     Emitter<HarvestState> emit,
-  ) async {
-    // Aquí implementaremos el motor del PDF más adelante.
-    emit(const HarvestError("El generador de PDF está en mantenimiento."));
+  ) {
+    emit(
+      HarvestLoading(
+        progress: event.progress,
+        message: "Procesando: ${(event.progress * 100).toInt()}%",
+      ),
+    );
   }
 
-  // ==========================================================
-  // NUEVO MOTOR: EXPORTACIÓN A EXCEL (CSV UNIVERSAL)
-  // ==========================================================
   Future<void> _onExportToCsv(
     ExportToCsvEvent event,
     Emitter<HarvestState> emit,
   ) async {
-    // Solo podemos exportar si hay datos cargados en la memoria
     if (state is HarvestLoaded) {
-      final currentHarvests = (state as HarvestLoaded).harvests;
+      final s = state as HarvestLoaded;
       try {
-        await exportCsvUseCase(currentHarvests);
-        // Usamos el estado de Error para mandar un mensaje verde rápido al SnackBar
-        // y luego regresamos al estado Loaded para que la tabla no desaparezca
-        emit(const HarvestError("✅ Archivo descargado con éxito."));
-        emit(HarvestLoaded(currentHarvests));
+        await exportCsvUseCase(s.filteredHarvests);
+        emit(const HarvestSuccessMessage("✅ CSV exportado con éxito."));
+        emit(
+          HarvestLoaded(
+            harvests: s.harvests,
+            filteredHarvests: s.filteredHarvests,
+          ),
+        );
       } catch (e) {
-        emit(HarvestError("Error al exportar tabla: $e"));
-        emit(HarvestLoaded(currentHarvests));
+        emit(HarvestError(e.toString()));
       }
     }
   }

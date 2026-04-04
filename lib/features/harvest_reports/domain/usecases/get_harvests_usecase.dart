@@ -6,7 +6,8 @@ class GetHarvestsUseCase {
 
   GetHarvestsUseCase(this.repository);
 
-  Future<List<HarvestEntity>> call() async {
-    return await repository.getHarvestReports();
+  // Perforamos el ducto: aceptamos el parámetro y lo enviamos hacia abajo
+  Future<List<HarvestEntity>> call({bool forceRefresh = false}) async {
+    return await repository.getHarvestReports(forceRefresh: forceRefresh);
   }
 }

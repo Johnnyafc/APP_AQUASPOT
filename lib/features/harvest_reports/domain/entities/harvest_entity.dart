@@ -35,8 +35,6 @@ class HarvestEntity extends Equatable {
     required this.totalTinas,
   });
 
-  // Equatable usa esto para saber si dos filas del Excel son exactamente la misma lectura
-  // Usamos el ID de la cosecha y la máquina como "llaves primarias"
   @override
   List<Object?> get props => [
     serieMaquina,

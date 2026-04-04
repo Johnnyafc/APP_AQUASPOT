@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:get_it/get_it.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -15,22 +16,21 @@ import 'features/auth/presentation/bloc/auth_bloc.dart';
 // ===========================================================================
 import 'features/harvest_reports/data/datasources/harvest_local_datasource.dart';
 import 'features/harvest_reports/data/datasources/harvest_remote_datasource.dart';
+import 'features/harvest_reports/data/datasources/harvest_remote_datasource_impl.dart';
 import 'features/harvest_reports/data/repositories/harvest_repository_impl.dart';
 import 'features/harvest_reports/domain/repositories/harvest_repository.dart';
-import 'features/harvest_reports/domain/usecases/export_pdf_usecase.dart';
+// ELIMINADO: Import de ExportPdfUseCase (Principio YAGNI aplicado)
 import 'features/harvest_reports/domain/usecases/get_harvests_usecase.dart';
 import 'features/harvest_reports/domain/usecases/import_csv_usecase.dart';
-import 'features/harvest_reports/domain/usecases/export_csv_usecase.dart'; // <-- NUEVO MOTOR EXCEL
+import 'features/harvest_reports/domain/usecases/export_csv_usecase.dart';
 import 'features/harvest_reports/presentation/bloc/harvest_bloc.dart';
 
-// sl = Service Locator (Nuestro riel DIN)
 final sl = GetIt.instance;
 
 Future<void> init() async {
   // ===========================================================================
-  // 1. MÓDULO DE AUTENTICACIÓN (El Lector RFID)
+  // 1. MÓDULO DE AUTENTICACIÓN
   // ===========================================================================
-
   sl.registerFactory(() => AuthBloc(authRepository: sl()));
 
   sl.registerLazySingleton<AuthRepository>(
@@ -42,31 +42,31 @@ Future<void> init() async {
   );
 
   // ===========================================================================
-  // 2. MÓDULO DE COSECHAS (El Motor de Procesamiento Masivo)
+  // 2. MÓDULO DE COSECHAS (El Motor AQ-08)
   // ===========================================================================
 
-  // -- BLOC --
+  // -- BLOC (Cerebro de Control) --
   sl.registerFactory(
     () => HarvestBloc(
       importCsv: sl(),
       getHarvests: sl(),
-      exportPdf: sl(),
-      exportCsvUseCase: sl(), // <-- CABLE CONECTADO
+      exportCsvUseCase:
+          sl(), // PDF ELIMINADO AQUÍ: El constructor ahora solo recibe 3 cables
     ),
   );
 
-  // -- CASOS DE USO (Contactores Lógicos) --
+  // -- CASOS DE USO (Contactores de Lógica) --
   sl.registerLazySingleton(() => ImportCsvUseCase(sl()));
   sl.registerLazySingleton(() => GetHarvestsUseCase(sl()));
-  sl.registerLazySingleton(() => ExportPdfUseCase());
-  sl.registerLazySingleton(() => ExportCsvUseCase()); // <-- MOTOR ENERGIZADO
+  // ELIMINADO: Singleton de ExportPdfUseCase
+  sl.registerLazySingleton(() => ExportCsvUseCase());
 
-  // -- REPOSITORIO (El Supervisor) --
+  // -- REPOSITORIO (Supervisor de Planta) --
   sl.registerLazySingleton<HarvestRepository>(
     () => HarvestRepositoryImpl(localDataSource: sl(), remoteDataSource: sl()),
   );
 
-  // -- DATA SOURCES (Las Bombas de Datos) --
+  // -- DATA SOURCES (Bombas de Succión) --
   sl.registerLazySingleton<HarvestLocalDataSource>(
     () => HarvestLocalDataSourceImpl(),
   );
@@ -76,12 +76,8 @@ Future<void> init() async {
   );
 
   // ===========================================================================
-  // 3. EXTERNAL (Librerías de terceros e Infraestructura de Google)
+  // 3. EXTERNAL (Suministro Eléctrico / Firebase)
   // ===========================================================================
-
-  // Firebase Auth
   sl.registerLazySingleton(() => FirebaseAuth.instance);
-
-  // Firestore (Nuestra base de datos NoSQL para las cosechas)
   sl.registerLazySingleton(() => FirebaseFirestore.instance);
 }

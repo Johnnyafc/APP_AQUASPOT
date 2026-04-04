@@ -28,6 +28,7 @@ environment:
 # the latest version available on pub.dev. To see which dependencies have newer
 # versions available, run `flutter pub outdated`.
 dependencies:
+  fl_chart: ^0.70.0 # O la versión más reciente
   flutter:
     sdk: flutter
 
@@ -54,6 +55,7 @@ dependencies:
   file_picker: ^8.0.7
   pdf: ^3.11.3
   file_saver: ^0.2.13
+  intl: ^0.20.2
 
 dev_dependencies:
   flutter_test:
