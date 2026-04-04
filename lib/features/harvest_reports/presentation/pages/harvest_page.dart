@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:intl/intl.dart';
 import '../../../../injection_container.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../domain/entities/harvest_entity.dart';
@@ -116,16 +117,26 @@ class HarvestPage extends StatelessWidget {
                         const SizedBox(height: 24),
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 350),
-                          child: LinearProgressIndicator(
-                            value: state.progress,
-                            minHeight: 12,
+                          child: ClipRRect(
                             borderRadius: BorderRadius.circular(8),
+                            child: LinearProgressIndicator(
+                              value: state.progress,
+                              minHeight: 12,
+                              backgroundColor: Colors.grey[300],
+                              valueColor: const AlwaysStoppedAnimation<Color>(
+                                Colors.blueAccent,
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 16),
                         Text(
                           state.message,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ],
                     ),
@@ -233,30 +244,49 @@ class _ResponsiveHarvestTableState extends State<_ResponsiveHarvestTable> {
                 ),
               ),
             ),
-            Scrollbar(
-              controller: _horizontalController,
-              thumbVisibility: true,
-              child: SingleChildScrollView(
+
+            // --- INICIO DE LA MEJORA DEL SCROLL LATERAL ---
+            Theme(
+              data: Theme.of(context).copyWith(
+                scrollbarTheme: ScrollbarThemeData(
+                  thumbVisibility: WidgetStateProperty.all(true),
+                  trackVisibility: WidgetStateProperty.all(true),
+                  interactive: true,
+                  thickness: WidgetStateProperty.all(12.0),
+                  thumbColor: WidgetStateProperty.all(
+                    Colors.blueGrey.withAlpha(150),
+                  ),
+                  radius: const Radius.circular(8),
+                  crossAxisMargin: 2,
+                ),
+              ),
+              child: Scrollbar(
                 controller: _horizontalController,
-                scrollDirection: Axis.horizontal,
-                child: SizedBox(
-                  width: tableWidth,
-                  child: PaginatedDataTable(
-                    showCheckboxColumn: false,
-                    header: Text(
-                      widget.harvests.isEmpty
-                          ? 'Sin coincidencias'
-                          : 'Cosechas Filtradas (${widget.harvests.length})',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _horizontalController,
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(
+                    width: tableWidth,
+                    child: PaginatedDataTable(
+                      showCheckboxColumn: false,
+                      header: Text(
+                        widget.harvests.isEmpty
+                            ? 'Sin coincidencias'
+                            : 'Cosechas Filtradas (${widget.harvests.length})',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      rowsPerPage: isMobile ? 5 : 10,
+                      showFirstLastButtons: true,
+                      columns: _buildColumns(),
+                      source: _HarvestDataSource(context, widget.harvests),
                     ),
-                    rowsPerPage: isMobile ? 5 : 10,
-                    showFirstLastButtons: true,
-                    columns: _buildColumns(),
-                    source: _HarvestDataSource(context, widget.harvests),
                   ),
                 ),
               ),
             ),
+
+            // --- FIN DE LA MEJORA DEL SCROLL LATERAL ---
             const SizedBox(height: 40),
           ],
         ),
@@ -289,6 +319,7 @@ class _ResponsiveHarvestTableState extends State<_ResponsiveHarvestTable> {
 class _HarvestDataSource extends DataTableSource {
   final List<HarvestEntity> _data;
   final BuildContext context;
+  final DateFormat _dateFormat = DateFormat("dd.MM.yyyy HH:mm:ss");
 
   _HarvestDataSource(this.context, this._data);
 
@@ -302,43 +333,63 @@ class _HarvestDataSource extends DataTableSource {
       index: index,
       onSelectChanged: (selected) {
         if (selected != null && selected) {
-          // Accedemos al estado para obtener la lista COMPLETA de volcadas, no solo las filtradas
           final state = context.read<HarvestBloc>().state;
+
           if (state is HarvestLoaded) {
-            final todasLasVolcadas = state.harvests
-                .where((v) => v.idCosecha == h.idCosecha)
-                .toList();
+            // --- NAVEGACIÓN BLINDADA (Con "Llave Compuesta") ---
+            String? anioActual;
+            try {
+              // Intentamos extraer el año de forma segura
+              anioActual = _dateFormat.parse(h.tiempoCosecha).year.toString();
+            } catch (_) {}
 
-            // Ordenamos por tiempo para asegurar que la gráfica y tablas sean cronológicas
-            todasLasVolcadas.sort(
-              (a, b) => a.tiempoCosecha.compareTo(b.tiempoCosecha),
-            );
+            final historiaCompleta = state.harvests.where((v) {
+              // 1. Condición base obligatoria: Mismo ID y misma Piscina
+              bool coincide =
+                  (v.idCosecha == h.idCosecha && v.idPiscina == h.idPiscina);
 
-            final reporte = HarvestReportEntity(
-              idCosecha: h.idCosecha,
-              volcadas: todasLasVolcadas,
-            );
+              // 2. Condición adicional: Mismo Año (Si se pudo extraer correctamente)
+              if (coincide && anioActual != null) {
+                try {
+                  final anioVolcada = _dateFormat
+                      .parse(v.tiempoCosecha)
+                      .year
+                      .toString();
+                  coincide = (anioVolcada == anioActual);
+                } catch (_) {}
+              }
+              return coincide;
+            }).toList();
 
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => HarvestDetailPage(reporte: reporte),
-              ),
-            );
+            // Si encontró volcadas, navega a la página del reporte
+            if (historiaCompleta.isNotEmpty) {
+              final reporte = HarvestReportEntity(
+                idCosecha: h.idCosecha,
+                idPiscina: h.idPiscina,
+                volcadas: historiaCompleta,
+              );
+
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => HarvestDetailPage(reporte: reporte),
+                ),
+              );
+            }
           }
         }
       },
-      color: WidgetStateProperty.resolveWith<Color?>((states) {
-        return isEven ? Colors.transparent : Colors.grey.withAlpha(15);
-      }),
+      color: WidgetStateProperty.resolveWith<Color?>(
+        (states) => isEven ? Colors.transparent : Colors.grey.withAlpha(15),
+      ),
       cells: [
         DataCell(
           Text(
-            h.serieMaquina.isNotEmpty ? h.serieMaquina : 'N/A',
+            h.serieMaquina,
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
         ),
-        DataCell(Text(h.operador.isNotEmpty ? h.operador : 'N/A')),
+        DataCell(Text(h.operador)),
         DataCell(Text(h.camaronera.trim().isEmpty ? 'N/A' : h.camaronera)),
         DataCell(Text('${h.idCosecha}')),
         DataCell(Text('P${h.idPiscina}')),

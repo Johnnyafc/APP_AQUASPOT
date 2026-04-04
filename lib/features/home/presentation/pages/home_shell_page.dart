@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:firebase_auth/firebase_auth.dart'; // <-- AGREGADO: Para poder destruir la sesión real
+
 // import 'package:flutter_bloc/flutter_bloc.dart';
 // import '../../auth/presentation/bloc/auth_bloc.dart';
 // import '../../auth/presentation/bloc/auth_event.dart';
@@ -54,10 +56,16 @@ class HomeShellPage extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Cerrar Sesión',
-            onPressed: () {
-              // Aquí luego conectaremos el AuthBloc para el Logout real
-              // Por ahora, forzamos la salida al Login para que pruebes la navegación
-              context.go('/login');
+            // --- CORRECCIÓN DEL LOGOUT AQUÍ ---
+            onPressed: () async {
+              // 1. Matamos la sesión en el backend de Firebase
+              await FirebaseAuth.instance.signOut();
+
+              // 2. Verificamos que el widget siga activo en pantalla
+              if (context.mounted) {
+                // 3. Expulsamos al usuario al login y destruimos el historial de navegación
+                context.go('/login');
+              }
             },
           ),
         ],

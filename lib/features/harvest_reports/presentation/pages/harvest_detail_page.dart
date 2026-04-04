@@ -1,6 +1,12 @@
+import 'dart:ui';
+import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../domain/entities/harvest_report_entity.dart';
 import '../widgets/harvest_chart.dart';
+import '../../../../core/utils/pdf_generator_service.dart';
+import '../bloc/harvest_bloc.dart';
+import '../bloc/harvest_event.dart';
 
 class HarvestDetailPage extends StatelessWidget {
   final HarvestReportEntity reporte;
@@ -181,7 +187,7 @@ class HarvestDetailPage extends StatelessWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) => Column(
+      builder: (bottomSheetContext) => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           const SizedBox(height: 8),
@@ -196,12 +202,20 @@ class HarvestDetailPage extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.picture_as_pdf, color: Colors.red),
             title: const Text('Exportar Reporte a PDF'),
-            onTap: () => Navigator.pop(context),
+            onTap: () {
+              Navigator.pop(bottomSheetContext); // Cierra el menú inferior
+              // Llama al servicio para generar y mostrar el PDF del reporte actual
+              PdfGeneratorService.generarReporteCosecha(reporte);
+            },
           ),
           ListTile(
             leading: const Icon(Icons.table_chart, color: Colors.green),
-            title: const Text('Exportar Datos a CSV'),
-            onTap: () => Navigator.pop(context),
+            title: const Text('Exportar Datos Generales a CSV'),
+            onTap: () {
+              Navigator.pop(bottomSheetContext); // Cierra el menú inferior
+              // Llama al BLoC para exportar el CSV general
+              context.read<HarvestBloc>().add(ExportToCsvEvent());
+            },
           ),
           const SizedBox(height: 20),
         ],
